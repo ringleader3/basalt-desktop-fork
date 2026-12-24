@@ -386,15 +386,7 @@ impl Desktop {
                             .when(keyring(&self.s), |d| d.child(self.keyring_error(cx))),
                     ),
             )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(52.))
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move()),
-            )
+            .child(shell::title_drag(div()).absolute().top_0().left_0().right_0().h(px(52.)))
             .when(self.s.modal.as_deref() == Some("update-stop"), |d| {
                 d.child(
                     DialogPrompt::new(
