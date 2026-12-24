@@ -462,6 +462,8 @@ async fn stream(
     let (mut sse, mut tail) = (Sse::default(), Vec::<u8>::new());
     let (mut first, mut end): (Option<Instant>, Option<Instant>) = (None, None);
     let (mut chunks, mut finish, mut usage, mut acc) = (0u64, String::new(), Value::Null, Vec::new());
+    // A tool call arrives whole: its tokens were made before the first piece, so a reply that starts with one has no speed.
+    let mut timed = false;
     let mut done = false;
     let mut failed: Option<String> = None;
     'read: loop {
@@ -512,7 +514,10 @@ async fn stream(
                 continue;
             }
             let now = Instant::now();
-            first.get_or_insert(now);
+            if first.is_none() {
+                first = Some(now);
+                timed = !(rc.is_empty() && content.is_empty());
+            }
             end = Some(now);
             chunks += 1;
             turns.edit(m, |t| {
@@ -535,7 +540,7 @@ async fn stream(
     }
     let n = usage["completion_tokens"].as_u64().unwrap_or(chunks);
     let rate = match (first, end) {
-        (Some(f), Some(e)) if e > f && n > 1 => (n - 1) as f64 / e.duration_since(f).as_secs_f64(),
+        (Some(f), Some(e)) if timed && e > f && n > 1 => (n - 1) as f64 / e.duration_since(f).as_secs_f64(),
         _ => 0.0,
     };
     let stats = [
