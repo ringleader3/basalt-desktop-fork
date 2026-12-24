@@ -8,4 +8,5 @@
 <key>CFBundleShortVersionString</key><string>@VERSION@</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>Basalt looks for your GPU computers on this network and connects to the ones you choose.</string>
 </dict></plist>
