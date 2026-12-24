@@ -1091,6 +1091,9 @@ fn salty_reply_preserves_composer_and_reset(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
         assert_eq!(cx.debug_bounds("salty-composer").unwrap(), composer);
+        let actions = cx.debug_bounds("salty-last-actions").expect("actions under Salty's reply");
+        cx.simulate_click(actions.origin + gpui::point(px(12.), actions.size.height / 2.), Default::default());
+        cx.update(|_, app| assert_eq!(app.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("Reply")));
         cx.simulate_input("one\ntwo\nthree\nfour");
         cx.run_until_parked();
         assert_eq!(cx.debug_bounds("salty-composer").unwrap().bottom(), composer.bottom());
