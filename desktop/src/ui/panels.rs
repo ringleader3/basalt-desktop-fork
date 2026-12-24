@@ -72,14 +72,8 @@ impl Desktop {
         let compact = compact_panel(&self.s, window);
         let s = &self.s;
         let width = panel_width(compact);
-        let header = row()
-            .measure("panel-heading", cx)
-            .flex_none()
-            .h(px(44.))
-            .pl(px(16.))
-            .pr(px(10.))
-            .gap(px(8.))
-            .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move());
+        let header =
+            title_drag(row()).measure("panel-heading", cx).flex_none().h(px(44.)).pl(px(16.)).pr(px(10.)).gap(px(8.));
         let (header, body) = match s.panel {
             Panel::Salty => (
                 header.justify_end().when(!s.salty.turns.is_empty(), |d| {
