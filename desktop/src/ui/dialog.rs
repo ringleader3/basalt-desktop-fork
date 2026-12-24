@@ -207,6 +207,7 @@ mod tests {
                 "new-branch",
                 "switch-branch",
                 "undo-commit",
+                "commit-now",
                 "discard",
             ] {
                 win.update(|w, app| {

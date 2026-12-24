@@ -211,6 +211,21 @@ impl State {
             });
         }
     }
+    /// Commit what is staged, else every change.
+    pub fn commit(&mut self) {
+        let all = list(&self.data("git")["staged"]).is_empty();
+        self.git("commit", json!({"message":self.field("commit").trim(),"all":all}));
+    }
+    /// What the empty message box says.
+    pub fn commit_hint(&self) -> String {
+        if !self.project.changes.drafting {
+            "Commit message".into()
+        } else if self.model().is_empty() {
+            "Writing a commit message. You can type your own.".into()
+        } else {
+            format!("{} is writing a commit message. You can type your own.", self.model())
+        }
+    }
     pub fn git(&mut self, op: &str, body: V) {
         let id = text(&self.chat.folder["id"]).to_owned();
         if id.is_empty() || self.project.changes.busy {
@@ -311,6 +326,37 @@ mod tests {
         s.receive(json!({"id":3,"reply":{"ok":true}}));
         assert!(s.project.changes.committed.is_none());
         assert!(s.project.changes.pending.is_empty());
+    }
+    #[test]
+    fn the_message_box_names_who_is_writing() {
+        let mut s = drafting();
+        assert_eq!(s.commit_hint(), "tiny is writing a commit message. You can type your own.");
+        s.receive(json!({"id":1,"reply":{"ok":true,"value":{"message":"draft"}}}));
+        assert_eq!(s.commit_hint(), "Commit message");
+    }
+    #[test]
+    fn a_commit_during_a_reply_asks_first() {
+        let mut s = State::default();
+        s.panel = Panel::Changes;
+        s.chat.folder = json!({"id":"a"});
+        s.cache.insert("git".into(), json!({"unstaged":[{"path":"one"}]}));
+        s.chat.streaming = true;
+        s.ask_commit();
+        assert!(s.modal.is_none(), "nothing to commit with");
+        s.fields.insert("commit", "Title ".into());
+        s.ask_commit();
+        assert_eq!(s.modal.as_deref(), Some("commit-now"));
+        assert!(s.outbox.is_empty());
+        s.confirm_git();
+        assert!(s.modal.is_none());
+        assert_eq!(s.outbox[0]["args"][2], json!({"message":"Title","all":true}));
+        s.receive(json!({"id":1,"reply":{"ok":true,"value":{"commit":"1234abc"}}}));
+        s.chat.streaming = false;
+        s.cache.insert("git".into(), json!({"staged":[{"path":"one"}]}));
+        s.fields.insert("commit", "Next".into());
+        s.ask_commit();
+        assert!(s.modal.is_none());
+        assert_eq!(s.outbox.last().unwrap()["args"][2], json!({"message":"Next","all":false}));
     }
     #[test]
     fn staging_during_a_draft_retries_once_and_preserves_user_text() {

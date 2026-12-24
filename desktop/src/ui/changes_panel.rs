@@ -543,13 +543,7 @@ impl Desktop {
         }
         let id = if push { "git-push" } else { "git-commit" };
         footer = if ready {
-            footer.child(action(cx, id, button, move |s| {
-                if push {
-                    s.git("push", V::Null)
-                } else if !s.field("commit").trim().is_empty() {
-                    s.git("commit", json!({"message":s.field("commit").trim(),"all":staged==0}));
-                }
-            }))
+            footer.child(action(cx, id, button, move |s| if push { s.git("push", V::Null) } else { s.ask_commit() }))
         } else {
             footer.child(button.measure(id, cx))
         };
@@ -707,6 +701,11 @@ impl Desktop {
                     text(detail)
                 ),
                 "Switch",
+            ),
+            "commit-now" => (
+                format!("Commit while {} is working?", if s.model().is_empty() { "the model" } else { s.model() }),
+                "It may still be changing files, so the commit could catch a half-finished edit.".into(),
+                "Commit",
             ),
             "undo-commit" => (
                 "Undo this commit?".into(),

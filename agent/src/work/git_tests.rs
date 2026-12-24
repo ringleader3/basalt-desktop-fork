@@ -239,6 +239,28 @@ async fn branches_are_listed_created_and_switched() {
 }
 
 #[tokio::test]
+async fn files_the_system_leaves_stay_out_until_git_tracks_them() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("work");
+    std::fs::create_dir_all(p.join("sub")).unwrap();
+    repo(&p).await;
+    for f in ["a.txt", ".DS_Store", "sub/.DS_Store", "sub/Thumbs.db"] {
+        write(&p, f, "one\n");
+    }
+    assert_eq!(codes(&status(&p).await.unwrap().unstaged), [("a.txt", "U")]);
+    commit(&p, "first", true).await.unwrap();
+    assert_eq!(git(&p, &["ls-files"]).await.unwrap(), "a.txt\n");
+    assert!(p.join("sub/.DS_Store").exists());
+    // one that is tracked shows and commits like any file
+    git(&p, &["add", ".DS_Store"]).await.unwrap();
+    commit(&p, "kept on purpose", false).await.unwrap();
+    write(&p, ".DS_Store", "two\n");
+    assert_eq!(codes(&status(&p).await.unwrap().unstaged), [(".DS_Store", "M")]);
+    commit(&p, "changed", true).await.unwrap();
+    assert!(status(&p).await.unwrap().unstaged.is_empty());
+}
+
+#[tokio::test]
 async fn push_fetch_pull_undo_and_remote_branches() {
     let d = tempfile::tempdir().unwrap();
     let (p, remote, other) = (d.path().join("work"), d.path().join("remote.git"), d.path().join("other"));

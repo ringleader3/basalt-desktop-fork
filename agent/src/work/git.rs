@@ -197,12 +197,19 @@ fn counts(changes: &mut [Change], numstat: &str) {
     }
 }
 
+/// Files the system leaves in folders on its own. They stay out of the changes and commits until git tracks them.
+fn litter(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    [".DS_Store", "Thumbs.db"].iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
 pub async fn status(dir: &Path) -> Result<Status, String> {
     let prefix = git(dir, &["rev-parse", "--show-prefix"]).await?;
     let porcelain = git(dir, &["status", "--porcelain=v1", "-z", "-b", "--untracked-files=all", "--", "."]).await?;
     let staged = git(dir, &["diff", "--cached", "--numstat", "-z", "--relative"]).await?;
     let unstaged = git(dir, &["diff", "--numstat", "-z", "--relative"]).await?;
     let mut s = parse_status(&porcelain, &staged, &unstaged, prefix.trim_end_matches('\n'));
+    s.unstaged.retain(|c| c.code != "U" || !litter(&c.path));
     s.remote = !git(dir, &["remote"]).await?.trim().is_empty();
     s.head = yes(dir, &["rev-parse", "--verify", "-q", "HEAD"]).await;
     Ok(s)
@@ -305,7 +312,12 @@ pub async fn commit(dir: &Path, message: &str, all: bool) -> Result<String, Stri
         }
     }
     if all {
+        let mut left: Vec<String> = untracked(dir, &[".".into()]).await?.into_iter().filter(|p| litter(p)).collect();
         git(dir, &["add", "-A", "--", "."]).await?;
+        if !left.is_empty() {
+            left.sort();
+            git(dir, &with(&["rm", "--cached", "-q"], &left)).await?;
+        }
     } else if yes(dir, &["diff", "--cached", "--quiet"]).await {
         return Err("nothing is staged".into());
     }
