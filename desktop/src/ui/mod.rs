@@ -18,6 +18,8 @@ mod kept;
 #[cfg(target_os = "linux")]
 mod linux_frame;
 mod markdown;
+#[cfg(target_os = "macos")]
+mod menus;
 mod model_editor;
 mod model_list;
 mod overlays;
@@ -551,6 +553,10 @@ impl Desktop {
             _ => {}
         }
     }
+    /// Whether the main pages take shortcuts: no dialog is in front.
+    fn shortcuts(&self) -> bool {
+        self.s.page.shell() && matches!(self.s.modal.as_deref(), None | Some("chat-options" | "project-options"))
+    }
     fn keyboard(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Cx) {
         if self.sidebar_key(e, w, cx) {
             cx.stop_propagation();
@@ -558,13 +564,10 @@ impl Desktop {
             return;
         }
         let m = e.keystroke.modifiers;
-        let shortcut = (m.platform || m.control)
-            && !m.shift
-            && !m.alt
-            && self.s.page.shell()
-            && matches!(self.s.modal.as_deref(), None | Some("chat-options" | "project-options"));
+        let shortcut = (m.platform || m.control) && !m.shift && !m.alt && self.shortcuts();
         match e.keystroke.key.as_str() {
-            "q" if e.keystroke.modifiers.platform => cx.quit(),
+            #[cfg(not(target_os = "macos"))]
+            "q" if m.platform => cx.quit(),
             "k" if shortcut => {
                 self.s.menu = false;
                 self.s.switcher()
@@ -621,6 +624,8 @@ impl Render for Desktop {
             .on_key_down(cx.listener(Self::keyboard))
             .child(body)
             .children(linux_edges(w));
+        #[cfg(target_os = "macos")]
+        let root = self.menu_actions(root, cx);
         #[cfg(any(test, debug_assertions))]
         let root = frames::probe(started, root);
         root
@@ -737,6 +742,11 @@ pub(crate) fn launch(
 ) {
     gpui_platform::application().with_assets(Icons).run(move |cx: &mut App| {
         input::bindings(cx);
+        #[cfg(target_os = "macos")]
+        {
+            menus::install(cx);
+            cx.set_menus(menus::bar());
+        }
         cx.set_cursor_hide_mode(CursorHideMode::Never);
         // Colour-fringed (subpixel) text is the default on Windows and Linux; Basalt is drawn in greyscale everywhere.
         cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
