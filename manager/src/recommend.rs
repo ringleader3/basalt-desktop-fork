@@ -197,7 +197,7 @@ pub fn estimate_tps(plan: &Value, active: Option<f64>, expert_section: Option<u6
         (0., 0.)
     };
     let seconds = (weights + kv + on_card) / (gbps * 1e9) + in_ram / (HOST_GBPS * 1e9);
-    (seconds > 0.).then(|| ESTIMATE_FACTOR / seconds)
+    (seconds > 0.).then_some(ESTIMATE_FACTOR / seconds)
 }
 
 fn gib(bytes: f64) -> f64 {
