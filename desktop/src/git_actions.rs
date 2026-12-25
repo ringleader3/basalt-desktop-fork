@@ -148,12 +148,20 @@ impl State {
             self.git_dialog("undo-commit", top.clone());
         }
     }
+    /// Commit. During a reply the model may be in the middle of an edit, so that asks first.
+    pub fn ask_commit(&mut self) {
+        if self.field("commit").trim().is_empty() {
+            return;
+        }
+        if self.chat.streaming { self.git_dialog("commit-now", V::Null) } else { self.commit() }
+    }
     pub fn confirm_git(&mut self) {
         let Some(mode) = self.modal.clone() else { return };
         let Some(detail) = self.git_target(&mode) else { return };
         self.modal = None;
         match mode.as_str() {
             "switch-branch" => self.git("switch", json!({"branch":detail})),
+            "commit-now" => self.commit(),
             "discard" if !list(&detail).is_empty() => self.git("discard", json!({"paths":paths(list(&detail),false)})),
             "undo-commit" if detail["hash"].is_string() && detail == self.data("history")["commits"][0] => {
                 self.git("undo", V::Null)

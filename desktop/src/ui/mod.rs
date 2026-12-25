@@ -420,8 +420,7 @@ impl Desktop {
         }
         self.sync_file(w.scale_factor(), cx);
         self.sync_toast(cx);
-        let hint = if self.s.project.changes.drafting { "Writing a message" } else { "Commit message" };
-        self.inputs["commit"].update(cx, |i, cx| i.placeholder(hint, cx));
+        self.inputs["commit"].update(cx, |i, cx| i.placeholder(self.s.commit_hint(), cx));
         self.inputs["message"].update(cx, |i, cx| i.placeholder(self.s.message_hint(), cx));
         self.sync_settings_clock(w, cx);
         self.sync_setting_numbers();

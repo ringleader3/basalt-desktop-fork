@@ -351,7 +351,9 @@ impl Desktop {
                 "versions" => self.version_picker(window, cx),
                 "model-settings" => self.model_editor(window, cx),
                 "agent-settings" | "agent-edit" => self.agent_dialog(mode, window, cx),
-                "new-branch" | "discard" | "switch-branch" | "undo-commit" => self.git_dialog(mode).show(s, cx),
+                "new-branch" | "discard" | "switch-branch" | "undo-commit" | "commit-now" => {
+                    self.git_dialog(mode).show(s, cx)
+                }
                 "share-port" | "share-regenerate" => self.share_dialog(mode).show(s, cx),
                 "picture" => self.detail_dialog(attachments::preview(s), cx),
                 "switcher" => self.detail_dialog(self.switcher_view(cx), cx),
