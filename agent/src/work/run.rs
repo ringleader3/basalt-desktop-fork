@@ -58,6 +58,50 @@ fn shell(command: &str) -> tokio::process::Command {
     c
 }
 
+/// An app opened from Finder or the Dock gets only the system folders in `PATH`, so tools the user installed (Homebrew's,
+/// for one) are missing. The user's login shell knows them.
+#[cfg(target_os = "macos")]
+mod login_path {
+    use std::{process::Stdio, time::Duration};
+
+    /// Precedes the value, since startup files may print lines of their own.
+    const MARK: &str = "basalt-path:";
+    /// A startup file that waits for something must not hold up the command.
+    const LIMIT: Duration = Duration::from_secs(5);
+
+    /// The login shell's `PATH`, read once. None leaves the one the Agent was started with.
+    pub async fn get() -> Option<&'static str> {
+        static PATH: tokio::sync::OnceCell<Option<String>> = tokio::sync::OnceCell::const_new();
+        PATH.get_or_init(|| async {
+            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+            read(&shell, LIMIT)
+                .await
+                .inspect_err(|e| eprintln!("basalt-agent: commands keep the app's PATH: {shell}: {e}"))
+                .ok()
+        })
+        .await
+        .as_deref()
+    }
+
+    /// A login shell but not an interactive one: the interactive startup file is written for a terminal, and what it
+    /// touches, the user's protected folders included, would be asked for in the app's name.
+    pub async fn read(shell: &str, limit: Duration) -> Result<String, String> {
+        let mut cmd = tokio::process::Command::new(shell);
+        cmd.args(["-l", "-c", &format!("printf '\\n{MARK}'; /usr/bin/printenv PATH")])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .kill_on_drop(true);
+        let out = tokio::time::timeout(limit, cmd.output())
+            .await
+            .map_err(|_| format!("no answer after {} s", limit.as_secs()))?
+            .map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let path = text.lines().find_map(|line| line.strip_prefix(MARK)).filter(|path| !path.is_empty());
+        path.map(str::to_owned).ok_or_else(|| "it printed no PATH".into())
+    }
+}
+
 /// cmd reads the rest of its line as the command. `arg` would put a backslash before each quote in it, which cmd does
 /// not undo; with /S it takes off the outer quotes and leaves the command as it was written.
 #[cfg(windows)]
@@ -93,6 +137,10 @@ pub async fn run(
         return Ok(ran(STOPPED.into(), None, false, true));
     }
     let mut cmd = shell(command);
+    #[cfg(target_os = "macos")]
+    if let Some(path) = login_path::get().await {
+        cmd.env("PATH", path);
+    }
     cmd.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     // its own process group, so the whole tree can be signalled at once
     #[cfg(unix)]
@@ -290,6 +338,30 @@ mod tests {
         let free = Limits { timeout: None, ..LIMITS };
         let r = run(d.path(), slow, &free, &CancellationToken::new(), &|_| {}).await.unwrap();
         assert_eq!((r.exit, r.timed_out, r.stopped), (Some(0), false, false));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn the_login_shell_gives_its_path_past_chatter_and_a_stuck_one_is_given_up() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        // a stand-in shell: its "startup file" comes first, then it runs the command after -c
+        let shell = |name: &str, startup: &str| {
+            let file = d.path().join(name);
+            std::fs::write(&file, format!("#!/bin/sh\n{startup}\neval \"$3\"\n")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            file.display().to_string()
+        };
+        let limit = Duration::from_secs(5);
+        let chatty = shell("chatty", "printf 'Welcome back'; export PATH=/opt/tools/bin:/usr/bin");
+        assert_eq!(login_path::read(&chatty, limit).await.unwrap(), "/opt/tools/bin:/usr/bin");
+        let silent = shell("silent", "exit 0");
+        assert!(login_path::read(&silent, limit).await.is_err());
+        let stuck = shell("stuck", "sleep 1000");
+        let t = Instant::now();
+        assert!(login_path::read(&stuck, Duration::from_millis(300)).await.is_err());
+        assert!(t.elapsed() < Duration::from_secs(3));
+        assert!(login_path::read("/no/such/shell", limit).await.is_err());
     }
 
     #[cfg(unix)]
