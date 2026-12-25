@@ -28,9 +28,22 @@ fn pack_file(s: &State, id: &str, file: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The name a model shows in the app, the one the Models page shows: the catalog's name for the pack, else the name
-/// in the pack's own header, else its file name without the pack suffix. It follows the pack, never the alias.
+/// The name a model shows in the app: its pack's, or its alias when another model of the config shows the same one.
 pub(in super::super) fn display_name(s: &State, id: &str, file: &str) -> String {
+    let name = pack_name(s, id, file);
+    let shared = !id.is_empty()
+        && config(text(&s.config["text"])).is_ok_and(|cfg| {
+            list(&cfg["models"]).iter().any(|m| {
+                let alias = text(&m["alias"]);
+                !alias.eq_ignore_ascii_case(id) && pack_name(s, alias, text(&m["model"])) == name
+            })
+        });
+    if shared { id.to_owned() } else { name }
+}
+
+/// The name of a pack, the one the Models page shows: the catalog's, else the one in the pack's own header, else its
+/// file name without the pack suffix.
+fn pack_name(s: &State, id: &str, file: &str) -> String {
     let file = pack_file(s, id, file);
     let name = file.rsplit(['/', '\\']).next().unwrap_or_default();
     let catalog =
@@ -323,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn names_follow_the_pack_not_the_alias_or_a_family_prefix() {
+    fn names_follow_the_pack_not_a_family_prefix() {
         let mut s = State::default();
         s.models = json!({"catalog":{"models":[
             {"id":"Qwen3.8-Flash-Next","name":"Qwen3.8 Flash-Next"},
@@ -343,9 +356,21 @@ mod tests {
         assert_eq!(display_name(&s, "gemma", ""), "Gemma 4 12B");
         assert_eq!(display_name(&s, "mine", ""), "My Tune");
         assert_eq!(display_name(&s, "other", ""), "Other Tune");
-        s.server = json!({"launched_packs":{"gemma":"/m/Mine.basalt"}});
-        assert_eq!(display_name(&s, "gemma", ""), "My Tune");
+        s.server = json!({"launched_packs":{"gemma":"/m/Swapped-In-NVFP4.basalt"}});
+        assert_eq!(display_name(&s, "gemma", ""), "Swapped In");
         assert_eq!(display_name(&s, "unknown-alias", ""), "unknown alias");
+    }
+    #[test]
+    fn models_that_would_show_the_same_name_show_their_aliases() {
+        let mut s = State::default();
+        s.config = json!({"text":r#"{"models":[
+            {"alias":"fast","model":"/m/Tune-NVFP4.basalt","gpu-mode":"tensor"},
+            {"alias":"images","model":"/m/Tune-NVFP4.basalt","vision":"dynamic"},
+            {"alias":"other","model":"/m/Other-NVFP4.basalt"}]}"#});
+        let names = |s: &State, power| rows_for(s, power).into_iter().map(|m| m.name).collect::<Vec<_>>();
+        assert_eq!(names(&s, Power::Stopped), ["fast", "images", "Other"]);
+        s.frame = json!({"models":[{"id":"fast"},{"id":"images"},{"id":"other"}]});
+        assert_eq!(names(&s, Power::Running), ["fast", "images", "Other"]);
     }
     #[test]
     fn configured_models_and_live_models_are_separate_from_the_heading() {
