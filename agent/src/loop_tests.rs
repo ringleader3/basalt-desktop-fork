@@ -227,6 +227,21 @@ async fn a_tool_round_then_an_answer() {
     assert_eq!((m[3]["tool_call_id"].as_str(), m[4]["tool_call_id"].as_str()), (Some("c1"), Some("c2")));
 }
 
+/// The engine sends a tool call in one go, so the time between its pieces says nothing about how fast it was written.
+#[tokio::test]
+async fn a_reply_that_starts_with_a_tool_call_shows_no_speed() {
+    let call = call_reply(&[("c1", "list", "{}")]);
+    let only_call = call.split_once("\n\n").unwrap().1;
+    let r = rig(vec![&call, only_call, &text_reply("done")]).await;
+    let agent = work_agent(&r);
+    assert_eq!(run(&r.ctx, &r.turns, Some(&agent), true).await, Outcome::Done);
+    let t = r.turns.snapshot();
+    let stats: Vec<&str> =
+        t.iter().filter(|x| x["role"] == "assistant").map(|x| x["stats"].as_str().unwrap()).collect();
+    assert_eq!(stats.iter().map(|s| s.contains("tok/s")).collect::<Vec<_>>(), [true, false, true], "{stats:?}");
+    assert!(stats[1].contains("to first token") && stats[1].ends_with("3 tokens"), "{stats:?}");
+}
+
 #[tokio::test]
 async fn thinking_off_is_asked_for_in_both_fields() {
     let mut r = rig(vec![&text_reply("hi")]).await;

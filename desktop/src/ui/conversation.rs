@@ -147,11 +147,13 @@ impl Desktop {
                     self.reply_body(salty, i, &content, live, width, cx)
                 })
                 // Keep previous replies and the final line stationary when actions reappear.
-                .when(!mine && !salty && c.streaming, |d| d.child(div().h(px(32.)).flex_none()))
-                .when(mine || (!salty && !c.streaming), |d| {
+                .when(!mine && c.streaming, |d| d.child(div().h(px(32.)).flex_none()))
+                .when(mine || !c.streaming, |d| {
                     d.child(
                         row()
-                            .when(!mine && i + 1 == c.turns.len(), |d| d.measure("chat-last-actions", cx))
+                            .when(!mine && i + 1 == c.turns.len(), |d| {
+                                d.measure(if salty { "salty-last-actions" } else { "chat-last-actions" }, cx)
+                            })
                             .opacity(0.)
                             .group_hover("turn", |d| d.opacity(1.))
                             .gap(px(2.))
@@ -188,7 +190,8 @@ impl Desktop {
                                     )
                                 }))
                             })
-                            .child(label(text(&t["stats"]).to_owned(), 12., SOFT)),
+                            // Salty's replies have their speed on a line of its own.
+                            .when(!salty, |d| d.child(label(text(&t["stats"]).to_owned(), 12., SOFT))),
                     )
                 });
         }
