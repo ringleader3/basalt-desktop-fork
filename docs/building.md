@@ -116,6 +116,9 @@ This checks formatting, stages the host helpers, runs Clippy and tests the works
 Manager, the embedded Agent and a stand-in engine. The installer test uses local SSH and SCP
 stand-ins.
 
+The session and the Desktop tests reach nothing outside this computer: GitHub limits requests per network, and a
+Manager asks it for the engine versions as it starts. The session prints what it kept from the internet.
+
 ## Distribution
 
 ```sh

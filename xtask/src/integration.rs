@@ -1,7 +1,46 @@
 // The session test runs against loopback with its own Manager, fake engine and Git project.
 use super::*;
 use serde_json::json;
-use std::{net::TcpListener, process::Stdio, thread::sleep, time::Duration};
+use std::{
+    collections::BTreeMap,
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
+    process::Stdio,
+    sync::{Arc, Mutex},
+    thread::sleep,
+    time::Duration,
+};
+
+/// A proxy that lets nothing out and counts what was asked for, by host.
+struct Closed {
+    url: String,
+    asked: Arc<Mutex<BTreeMap<String, usize>>>,
+}
+impl Closed {
+    fn start() -> Result<Self> {
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let url = format!("http://{}", listener.local_addr()?);
+        let asked = Arc::<Mutex<BTreeMap<_, _>>>::default();
+        let seen = asked.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let mut lines = BufReader::new(&stream).lines().map_while(std::io::Result::ok);
+                let first = lines.next().unwrap_or_default();
+                lines.find(|line| line.is_empty());
+                let host = first.split(' ').nth(1).unwrap_or("?").to_owned();
+                *seen.lock().unwrap().entry(host).or_default() += 1;
+                let _ = stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        Ok(Self { url, asked })
+    }
+    fn report(&self) {
+        for (host, times) in &*self.asked.lock().unwrap() {
+            eprintln!("Kept from the internet: {host}, {times} times");
+        }
+    }
+}
 
 fn fixture(root: &Path, bin: &Path) -> Result<u16> {
     for dir in [
@@ -86,12 +125,14 @@ pub fn test(target: &Path) -> Result<()> {
         _ => root,
     };
     let port = fixture(&root, &bin)?;
+    let outside = Closed::start()?;
     // The Manager looks for its autostart in the home folder when it removes itself: give it an empty one.
     fs::create_dir_all(root.join("home"))?;
     let command = || {
         let mut cmd = Command::new(bin.join(format!("basalt-manager{EXE}")));
         cmd.arg("--data-dir").arg(root.join("data")).stdin(Stdio::null());
         cmd.env("HOME", root.join("home")).env_remove("XDG_CONFIG_HOME");
+        cmd.env("HTTPS_PROXY", &outside.url).env("NO_PROXY", "127.0.0.1,localhost");
         cmd
     };
     let mut manager = ChildGuard(command().arg("serve").stdout(Stdio::null()).spawn()?);
@@ -106,7 +147,10 @@ pub fn test(target: &Path) -> Result<()> {
                 .env("BASALT_E2E_USER_DATA", root.join("profile"))
                 .env("E2E_WORK_DIR", root.join("work"))
                 .env("E2E_BOX_CODE", code)
-                .env("E2E_BOX_PORT", port.to_string()))?;
+                .env("E2E_BOX_PORT", port.to_string())
+                .env("HTTPS_PROXY", &outside.url)
+                .env("NO_PROXY", "127.0.0.1,localhost"))?;
+            outside.report();
             return removed(&mut manager, &root.join("data"));
         }
         sleep(Duration::from_millis(150));

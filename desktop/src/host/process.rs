@@ -18,6 +18,9 @@ pub fn command(path: impl AsRef<std::ffi::OsStr>) -> Command {
 pub fn service(path: impl AsRef<std::ffi::OsStr>, profile: &Path) -> Command {
     let mut c = command(path);
     c.current_dir(profile);
+    // a Manager asks GitHub for the engine versions as it starts, and GitHub counts requests per network
+    #[cfg(test)]
+    c.env("HTTPS_PROXY", "http://127.0.0.1:9").env("NO_PROXY", "127.0.0.1,localhost");
     c
 }
 /// Tie `child` to this app's lifetime: the OS ends it when the app exits, also when the app is killed or crashes.

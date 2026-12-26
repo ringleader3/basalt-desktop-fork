@@ -28,6 +28,10 @@ fn local_machine_to_approval() {
         let link = link.borrow();
         let (host, rx) = link.as_ref().unwrap();
         loop {
+            // the session has no internet, so the list of engine versions never comes
+            if s.error.starts_with("Could not refresh versions.") {
+                s.error.clear();
+            }
             let mut fake_gpu = None;
             for request in s.outbox.drain(..) {
                 if request["channel"] == "pair:gpu" {
