@@ -26,12 +26,18 @@ fn fixture(root: &Path, bin: &Path) -> Result<u16> {
     fs::write(
         data.join("engines/v9.0.1/docs/models/models.json"),
         json!({
-            "models":[{"id":"fake","name":"Fixture","input":["text"],"maxContext":131072}]
+            "models":[
+                {"id":"fake","name":"Fixture","input":["text"],"maxContext":131072},
+                {"id":"second","name":"Second","input":["text"],"maxContext":131072}
+            ]
         })
         .to_string(),
     )?;
     fs::write(data.join("cuda/13.1.0.3/.complete"), "")?;
     fs::write(&model, b"fixture pack")?;
+    // Packs in the folder that the config does not name yet. The fake engine cannot load the second.
+    fs::write(data.join("models/Second.basalt"), b"fixture pack")?;
+    fs::write(data.join("models/TooBig.basalt"), b"fixture pack")?;
     fs::write(data.join("models/fake.basalt.part"), "fixture")?;
     fs::write(data.join("models/fake.basalt.part.ranges"), "fixture\n0 7 7\n")?;
     fs::write(data.join("basalt_config.json"), json!({"models":[{"alias":"fake","model":model}]}).to_string())?;

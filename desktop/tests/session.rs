@@ -41,7 +41,7 @@ fn local_machine_to_approval() {
                 s.receive(serde_json::json!({"id":id,"reply":{"ok":true,"value":false}}));
                 continue;
             }
-            assert!(s.error.is_empty(), "{tag}: {}", s.error);
+            assert!(s.error.is_empty() || tag == "failed load", "{tag}: {}", s.error);
             if done(s) {
                 eprintln!("Passed {tag}");
                 break;
@@ -522,6 +522,43 @@ fn local_machine_to_approval() {
         assert_eq!(doc.matches("data:image/svg+xml;base64,").count(), 2);
         assert!(text(&s.data("viewer")["text"]).contains("click.js"));
     }
+    // Pick a pack the config does not have: it is added, loaded and ready in a new chat.
+    let pack = |s: &State, file: &str| {
+        list(&s.models["local"]).iter().find(|p| p["file"] == file).unwrap_or_else(|| panic!("no {file}")).clone()
+    };
+    s.go(Page::Models);
+    wait(&mut s, "packs outside the config", |s| {
+        ["Second.basalt", "TooBig.basalt"].iter().all(|f| list(&s.models["local"]).iter().any(|p| p["file"] == *f))
+    });
+    let second = pack(&s, "Second.basalt");
+    s.use_pack(&second);
+    wait(&mut s, "restart for the new entry", |s| s.modal.as_deref() == Some("engine-confirm"));
+    let config: V = serde_json::from_str(text(&s.config["text"])).unwrap();
+    let entry = list(&config["models"]).iter().find(|m| m["alias"] == "second").unwrap();
+    assert!(entry["max-context"].as_u64().is_some_and(|n| n >= 32768), "{entry}");
+    s.confirm_engine();
+    wait(&mut s, "chat with the chosen model", |s| s.model() == "second" && s.chat.picked == "second");
+    assert!(s.page == Page::Chat);
+    s.modal = Some("folder".into());
+    s.browse(env("E2E_WORK_DIR"));
+    wait(&mut s, "folder for the new chat", |s| s.data("listing")["writable"] == true);
+    s.confirm_picker();
+    wait(&mut s, "workspace for the new chat", |s| s.chat.folder.is_object());
+    s.fields.insert("message", "[model]".into());
+    s.send(false);
+    wait(&mut s, "reply from the chosen model", |s| !s.chat.streaming && s.chat.turns.len() == 2);
+    assert_eq!(s.chat.turns[1]["content"], "This is second.");
+    // A model that does not load says so, and the one before it can be used again.
+    let big = pack(&s, "TooBig.basalt");
+    s.use_pack(&big);
+    wait(&mut s, "restart for the large model", |s| s.modal.as_deref() == Some("engine-confirm"));
+    s.confirm_engine();
+    wait(&mut s, "failed load", |s| !s.error.is_empty());
+    assert_eq!(s.error, "toobig did not load. The Log on the Engine page says why.");
+    s.error.clear();
+    s.use_pack(&second);
+    wait(&mut s, "chat after a failed load", |s| s.model() == "second" && s.data("want-model").is_null());
+    assert!(s.page == Page::Chat && s.chat.picked == "second");
     s.ask_engine("stop");
     assert_eq!(s.modal.as_deref(), Some("engine-confirm"));
     assert!(s.outbox.is_empty());
