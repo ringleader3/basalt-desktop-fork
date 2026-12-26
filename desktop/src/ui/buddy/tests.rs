@@ -122,7 +122,7 @@ fn only_a_click_beside_him_focuses_the_message_box(cx: &mut TestAppContext) {
 }
 #[gpui::test]
 fn asleep_or_in_a_window_behind_others_he_asks_for_no_frames(cx: &mut TestAppContext) {
-    let (_, buddy, cx) = window(cx);
+    let (desktop, buddy, cx) = window(cx);
     let count = Rc::new(Cell::new(0));
     let seen = count.clone();
     cx.update(|_, app| app.observe(&buddy, move |_, _| seen.set(seen.get() + 1)).detach());
@@ -144,7 +144,8 @@ fn asleep_or_in_a_window_behind_others_he_asks_for_no_frames(cx: &mut TestAppCon
     assert_eq!(asked(cx, 60), 0);
     let at = him(&buddy, cx);
     cx.simulate_mouse_move(at, None, Modifiers::none());
-    cx.simulate_click(at - point(px(120.), px(0.)), Modifiers::none());
+    // not by a click near him: he may have gone to sleep beside the message box
+    cx.update(|w, app| desktop.read(app).inputs["message"].read(app).focus_handle(app).focus(w, app));
     cx.simulate_keystrokes("a");
     assert!(asked(cx, 20) > 0, "typing wakes him");
     cx.deactivate_window();
